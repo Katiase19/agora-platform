@@ -20,10 +20,10 @@ describe("Navbar", () => {
     expect(screen.getByText("Agora")).toBeInTheDocument();
   });
 
-  it("shows Log In and Register links when not logged in", () => {
+  it("shows Log in and Sign up links when not logged in", () => {
     renderNavbar();
-    expect(screen.getByText("Log In")).toBeInTheDocument();
-    expect(screen.getByText("Register")).toBeInTheDocument();
+    expect(screen.getByText("Log in")).toBeInTheDocument();
+    expect(screen.getByText("Sign up")).toBeInTheDocument();
   });
 
   it("does not show Log Out button when not logged in", () => {
@@ -31,10 +31,11 @@ describe("Navbar", () => {
     expect(screen.queryByText("Log Out")).not.toBeInTheDocument();
   });
 
-  it("shows Ask a Question and Log Out when logged in", () => {
+  it("shows Upload, the sidebar and Log Out when logged in", () => {
     localStorage.setItem("token", "fake-jwt-token");
     renderNavbar();
-    expect(screen.getByText("Ask a Question")).toBeInTheDocument();
+    expect(screen.getByText("Upload")).toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "Main" })).toBeInTheDocument();
     expect(screen.getByText("Log Out")).toBeInTheDocument();
     localStorage.removeItem("token");
   });
@@ -42,7 +43,7 @@ describe("Navbar", () => {
   it("does not show Log In when logged in", () => {
     localStorage.setItem("token", "fake-jwt-token");
     renderNavbar();
-    expect(screen.queryByText("Log In")).not.toBeInTheDocument();
+    expect(screen.queryByText("Log in")).not.toBeInTheDocument();
     localStorage.removeItem("token");
   });
 
@@ -53,5 +54,17 @@ describe("Navbar", () => {
     await user.click(screen.getByText("Log Out"));
     expect(localStorage.getItem("token")).toBeNull();
     localStorage.removeItem("token");
+  });
+});
+describe("Navbar dark mode", () => {
+  it("toggles the dark class and remembers the choice", async () => {
+    const user = userEvent.setup();
+    renderNavbar();
+    await user.click(screen.getByLabelText("Switch to dark mode"));
+    expect(document.documentElement.classList.contains("dark")).toBe(true);
+    expect(localStorage.getItem("agora-theme")).toBe("dark");
+
+    await user.click(screen.getByLabelText("Switch to light mode"));
+    expect(document.documentElement.classList.contains("dark")).toBe(false);
   });
 });

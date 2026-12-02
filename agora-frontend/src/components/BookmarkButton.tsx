@@ -36,11 +36,11 @@ function BookmarkButton({ threadId, bookmarked, onChange, showLabel = true }: Bo
       aria-pressed={bookmarked}
       aria-label={bookmarked ? "Remove bookmark" : "Bookmark this question"}
       title={bookmarked ? "Remove from saved" : "Save to read later"}
-      className={`inline-flex items-center gap-1 text-xs px-2 py-1 rounded transition-colors ${
-        bookmarked ? "text-amber-600 hover:text-amber-700" : "text-gray-500 hover:text-gray-800"
+      className={`inline-flex items-center gap-1 text-xs p-1 rounded-lg transition-colors ${
+        bookmarked ? "text-accent" : showLabel ? "text-muted-foreground hover:text-foreground" : "text-muted-foreground/40 hover:text-accent"
       }`}
     >
-      <Bookmark size={13} fill={bookmarked ? "currentColor" : "none"} />
+      <Bookmark size={showLabel ? 14 : 16} fill={bookmarked ? "currentColor" : "none"} />
       {showLabel && (bookmarked ? "Saved" : "Save")}
     </button>
   );

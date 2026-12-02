@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useNavigate, Link, useLocation } from "react-router-dom";
-import { Eye, EyeOff } from "lucide-react";
+import { Eye, EyeOff, GraduationCap } from "lucide-react";
 import { loginUser } from "../api/authApi";
 import { getErrorMessage } from "../api/config";
 import { useAuth } from "../api/AuthContext";
@@ -39,18 +39,21 @@ function Login() {
 
   return (
     <div className="max-w-sm mx-auto p-4 sm:p-6 mt-6 sm:mt-12">
-      <div className="bg-white border border-gray-200 rounded-2xl p-6 shadow-sm">
-        <h1 className="text-2xl font-bold mb-1 text-gray-900">Log In</h1>
-        <p className="text-sm text-gray-500 mb-5">
+      <div className="bg-card border border-border rounded-2xl p-6 sm:p-8 shadow-sm">
+        <div className="w-11 h-11 rounded-xl bg-accent flex items-center justify-center mb-4">
+          <GraduationCap size={24} className="text-white" />
+        </div>
+        <h1 className="text-2xl font-bold mb-1 text-foreground">Welcome back</h1>
+        <p className="text-sm text-muted-foreground mb-5">
           Don't have an account?{" "}
-          <Link to="/register" className="text-blue-600 underline">
+          <Link to="/register" className="text-accent underline">
             Register
           </Link>
         </p>
 
         <form onSubmit={handleSubmit} className="space-y-4" noValidate>
           <div>
-            <label htmlFor="email" className="block text-sm font-medium mb-1">
+            <label htmlFor="email" className="block text-sm font-medium text-foreground mb-1.5">
               Email
             </label>
             <input
@@ -59,12 +62,12 @@ function Login() {
               autoComplete="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full border border-gray-300 rounded-lg p-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400"
+              className="w-full border border-border rounded-xl px-4 py-2.5 bg-background text-foreground placeholder:text-muted-foreground outline-none text-sm focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/50"
             />
           </div>
 
           <div>
-            <label htmlFor="password" className="block text-sm font-medium mb-1">
+            <label htmlFor="password" className="block text-sm font-medium text-foreground mb-1.5">
               Password
             </label>
             <div className="relative">
@@ -74,25 +77,25 @@ function Login() {
                 autoComplete="current-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="w-full border border-gray-300 rounded-lg p-2.5 pr-10 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400"
+                className="w-full border border-border rounded-xl px-4 py-2.5 bg-background text-foreground placeholder:text-muted-foreground outline-none pr-10 text-sm focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/50"
               />
               <button
                 type="button"
                 onClick={() => setShowPassword((s) => !s)}
                 aria-label={showPassword ? "Hide password" : "Show password"}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700 p-1"
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground/70 hover:text-foreground p-1"
               >
                 {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
               </button>
             </div>
           </div>
 
-          {error && <p className="text-red-600 text-sm" role="alert">{error}</p>}
+          {error && <p className="text-destructive text-sm" role="alert">{error}</p>}
 
           <button
             type="submit"
             disabled={submitting}
-            className="w-full bg-blue-600 text-white text-sm font-medium px-4 py-2.5 rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50"
+            className="w-full bg-accent text-white text-sm font-semibold px-4 py-3 rounded-xl hover:bg-accent/90 transition-all hover:shadow-lg hover:shadow-accent/20 disabled:opacity-40"
           >
             {submitting ? "Logging in..." : "Log In"}
           </button>

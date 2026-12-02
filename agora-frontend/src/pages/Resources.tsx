@@ -1,42 +1,87 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { Search, Upload, Download, Eye, FileText, Trash2, BookOpen } from "lucide-react";
+import { Search, BookOpen, ChevronDown, Grid, List, SlidersHorizontal, X, Upload } from "lucide-react";
 import type { ResourceResponse, ResourceType } from "../types/forum";
-import { getResources, registerDownload, deleteResource } from "../api/resourceApi";
-import { fileUrl, getErrorMessage } from "../api/config";
+import { getResources } from "../api/resourceApi";
+import { getErrorMessage } from "../api/config";
 import { useAuth } from "../api/AuthContext";
-import { RESOURCE_TYPE_LABELS, pluralize, timeAgo } from "../utils/format";
+import ResourceCard from "../components/ResourceCard";
+import { RESOURCE_TYPE_LABELS } from "../utils/format";
 
 type SortKey = "newest" | "downloads" | "views";
 
-const FILE_COLORS: Record<string, string> = {
-  PDF: "bg-red-100 text-red-700",
-  DOC: "bg-blue-100 text-blue-700",
-  DOCX: "bg-blue-100 text-blue-700",
-  PPT: "bg-orange-100 text-orange-700",
-  PPTX: "bg-orange-100 text-orange-700",
-  XLS: "bg-emerald-100 text-emerald-700",
-  XLSX: "bg-emerald-100 text-emerald-700",
-  ZIP: "bg-violet-100 text-violet-700",
-};
+function SkeletonCard() {
+  return (
+    <div className="bg-card border border-border rounded-xl p-4 animate-pulse">
+      <div className="w-full h-24 bg-muted rounded-lg mb-3" />
+      <div className="h-3 bg-muted rounded w-16 mb-2" />
+      <div className="h-4 bg-muted rounded w-full mb-1" />
+      <div className="h-4 bg-muted rounded w-3/4 mb-3" />
+      <div className="flex justify-between">
+        <div className="h-3 bg-muted rounded w-16" />
+        <div className="h-3 bg-muted rounded w-20" />
+      </div>
+    </div>
+  );
+}
+
+function FilterSelect({
+  label,
+  value,
+  onChange,
+  options,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  options: { value: string; label: string }[];
+}) {
+  return (
+    <label className="flex flex-col gap-1.5">
+      <span className="text-xs font-medium text-muted-foreground">{label}</span>
+      <span className="relative">
+        <select
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          className="appearance-none bg-background border border-border rounded-lg px-3 py-1.5 text-sm text-foreground pr-8 outline-none focus:ring-2 focus:ring-accent/30 cursor-pointer"
+        >
+          {options.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+        <ChevronDown size={14} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+      </span>
+    </label>
+  );
+}
 
 function Resources() {
   const [resources, setResources] = useState<ResourceResponse[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [actionError, setActionError] = useState("");
-  const { token, user } = useAuth();
+  const { token } = useAuth();
 
   const [params, setParams] = useSearchParams();
   const query = params.get("q") ?? "";
   const type = (params.get("type") as ResourceType | null) ?? "";
   const course = params.get("course") ?? "";
-  const sort = (params.get("sort") as SortKey) || "newest";
+  const year = params.get("year") ?? "";
+  const sort = (params.get("sort") as SortKey) || "downloads";
+  const view = params.get("view") === "list" ? "list" : "grid";
+  const [filterOpen, setFilterOpen] = useState(Boolean(type || course || year));
 
   function updateParam(key: string, value: string, defaultValue = "") {
     const next = new URLSearchParams(params);
     if (value && value !== defaultValue) next.set(key, value);
     else next.delete(key);
+    setParams(next, { replace: true });
+  }
+
+  function clearFilters() {
+    const next = new URLSearchParams(params);
+    ["type", "course", "year"].forEach((k) => next.delete(k));
     setParams(next, { replace: true });
   }
 
@@ -47,8 +92,9 @@ function Resources() {
       .finally(() => setLoading(false));
   }, []);
 
-  const courses = useMemo(
-    () => [...new Set(resources.map((r) => r.courseCode))].sort(),
+  const courses = useMemo(() => [...new Set(resources.map((r) => r.courseCode))].sort(), [resources]);
+  const years = useMemo(
+    () => [...new Set(resources.map((r) => r.year).filter((y): y is number => !!y))].sort((a, b) => b - a),
     [resources]
   );
 
@@ -57,6 +103,7 @@ function Resources() {
     const list = resources.filter((r) => {
       if (type && r.resourceType !== type) return false;
       if (course && r.courseCode !== course) return false;
+      if (year && String(r.year) !== year) return false;
       if (!q) return true;
       return [r.title, r.description ?? "", r.courseCode, r.courseName ?? "", r.uploaderName].some((f) =>
         f.toLowerCase().includes(q)
@@ -67,217 +114,182 @@ function Resources() {
     if (sort === "downloads") return [...list].sort((a, b) => b.downloadCount - a.downloadCount || byDate(a, b));
     if (sort === "views") return [...list].sort((a, b) => b.viewCount - a.viewCount || byDate(a, b));
     return [...list].sort(byDate);
-  }, [resources, query, type, course, sort]);
+  }, [resources, query, type, course, year, sort]);
 
-  function handleDownload(resource: ResourceResponse) {
-    setActionError("");
-    // Open the tab synchronously so pop-up blockers allow it, then point it at the file
-    const tab = window.open("", "_blank");
-    registerDownload(resource.id)
-      .then((path) => {
-        const url = fileUrl(path || resource.fileUrl);
-        if (tab) tab.location.href = url;
-        else window.location.href = url;
-        setResources((list) =>
-          list.map((r) => (r.id === resource.id ? { ...r, downloadCount: r.downloadCount + 1 } : r))
-        );
-      })
-      .catch((err) => {
-        tab?.close();
-        setActionError(getErrorMessage(err, "Download failed."));
-      });
-  }
-
-  function handleDelete(resource: ResourceResponse) {
-    if (!window.confirm(`Delete "${resource.title}"? This cannot be undone.`)) return;
-    deleteResource(resource.id)
-      .then(() => setResources((list) => list.filter((r) => r.id !== resource.id)))
-      .catch((err) => setActionError(getErrorMessage(err, "Could not delete the resource.")));
-  }
-
-  const isModerator = user?.role === "MODERATOR" || user?.role === "ADMIN";
+  const hasFilters = Boolean(type || course || year);
+  const departments = new Set(resources.map((r) => r.courseCode.replace(/\d.*$/, ""))).size;
 
   return (
-    <div className="max-w-6xl mx-auto p-4 sm:p-6">
-      <div className="flex flex-wrap justify-between items-end gap-3 mb-5">
+    <div className="max-w-6xl mx-auto px-4 py-8">
+      <div className="flex items-start justify-between gap-3 mb-6">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Study Resources</h1>
-          <p className="text-sm text-gray-500 mt-1">
-            Lecture notes, past questions and study materials shared by students.
+          <h1 className="text-foreground mb-1 text-2xl font-bold">Resource Library</h1>
+          <p className="text-muted-foreground text-sm">
+            {resources.length} study materials across {departments} {departments === 1 ? "department" : "departments"}
           </p>
         </div>
-        {token ? (
-          <Link
-            to="/resources/upload"
-            className="inline-flex items-center gap-1.5 bg-blue-600 text-white text-sm font-medium px-4 py-2 rounded-lg hover:bg-blue-700"
-          >
-            <Upload size={16} /> Upload resource
-          </Link>
-        ) : (
-          <Link to="/login" state={{ from: "/resources/upload" }} className="text-sm text-blue-600 hover:underline">
-            Log in to share a resource
-          </Link>
-        )}
+        <Link
+          to={token ? "/resources/upload" : "/login"}
+          state={token ? undefined : { from: "/resources/upload" }}
+          className="flex items-center gap-2 bg-accent hover:bg-accent/90 text-white text-sm font-medium px-4 py-2.5 rounded-xl transition-all hover:shadow-lg hover:shadow-accent/20 shrink-0"
+        >
+          <Upload size={16} /> Upload
+        </Link>
       </div>
 
-      {/* Search & filters */}
-      <div className="flex flex-col sm:flex-row gap-2 mb-3">
+      {/* Search + controls */}
+      <div className="flex flex-col sm:flex-row gap-3 mb-6">
         <div className="relative flex-1">
-          <Search size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+          <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
           <input
-            type="search"
+            type="text"
+            placeholder="Search resources, courses, topics…"
+            aria-label="Search resources"
             value={query}
             onChange={(e) => updateParam("q", e.target.value)}
-            placeholder="Search by title, course or uploader..."
-            aria-label="Search resources"
-            className="w-full bg-white border border-gray-300 rounded-lg pl-10 pr-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400"
+            className="w-full bg-card border border-border rounded-xl py-2.5 pl-9 pr-9 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/50 transition-all"
           />
+          {query && (
+            <button
+              onClick={() => updateParam("q", "")}
+              aria-label="Clear search"
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+            >
+              <X size={16} />
+            </button>
+          )}
         </div>
-        <select
-          value={course}
-          onChange={(e) => updateParam("course", e.target.value)}
-          aria-label="Filter by course"
-          className="bg-white border border-gray-300 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400"
-        >
-          <option value="">All courses</option>
-          {courses.map((c) => (
-            <option key={c} value={c}>{c}</option>
-          ))}
-        </select>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => setFilterOpen(!filterOpen)}
+            aria-expanded={filterOpen}
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl border text-sm font-medium transition-colors ${
+              filterOpen || hasFilters
+                ? "bg-accent/10 border-accent/40 text-accent"
+                : "bg-card border-border text-foreground hover:border-accent/30"
+            }`}
+          >
+            <SlidersHorizontal size={16} />
+            Filters
+            {hasFilters && <span className="w-2 h-2 rounded-full bg-accent" />}
+          </button>
+          <div className="flex items-center bg-card border border-border rounded-xl overflow-hidden">
+            <button
+              onClick={() => updateParam("view", "grid", "grid")}
+              aria-label="Grid view"
+              aria-pressed={view === "grid"}
+              className={`p-2.5 transition-colors ${view === "grid" ? "bg-secondary text-accent" : "text-muted-foreground hover:text-foreground"}`}
+            >
+              <Grid size={16} />
+            </button>
+            <button
+              onClick={() => updateParam("view", "list", "grid")}
+              aria-label="List view"
+              aria-pressed={view === "list"}
+              className={`p-2.5 transition-colors ${view === "list" ? "bg-secondary text-accent" : "text-muted-foreground hover:text-foreground"}`}
+            >
+              <List size={16} />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Filter panel */}
+      {filterOpen && (
+        <div className="bg-card border border-border rounded-xl p-4 flex flex-wrap gap-4 mb-6">
+          <FilterSelect
+            label="Type"
+            value={type}
+            onChange={(v) => updateParam("type", v)}
+            options={[
+              { value: "", label: "All Types" },
+              ...(Object.keys(RESOURCE_TYPE_LABELS) as ResourceType[]).map((t) => ({
+                value: t,
+                label: RESOURCE_TYPE_LABELS[t],
+              })),
+            ]}
+          />
+          <FilterSelect
+            label="Course"
+            value={course}
+            onChange={(v) => updateParam("course", v)}
+            options={[{ value: "", label: "All Courses" }, ...courses.map((c) => ({ value: c, label: c }))]}
+          />
+          <FilterSelect
+            label="Year"
+            value={year}
+            onChange={(v) => updateParam("year", v)}
+            options={[{ value: "", label: "All Years" }, ...years.map((y) => ({ value: String(y), label: String(y) }))]}
+          />
+          {hasFilters && (
+            <button
+              onClick={clearFilters}
+              className="self-end text-xs text-accent hover:text-accent/80 flex items-center gap-1 pb-1.5 transition-colors"
+            >
+              <X size={12} /> Clear all
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Results count + sort */}
+      <div className="flex items-center justify-between mb-4">
+        <p className="text-sm text-muted-foreground">
+          {filtered.length} {filtered.length === 1 ? "result" : "results"}
+          {query && (
+            <span>
+              {" "}
+              for "<span className="text-foreground">{query}</span>"
+            </span>
+          )}
+        </p>
         <select
           value={sort}
-          onChange={(e) => updateParam("sort", e.target.value, "newest")}
+          onChange={(e) => updateParam("sort", e.target.value, "downloads")}
           aria-label="Sort resources"
-          className="bg-white border border-gray-300 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400"
+          className="text-xs text-muted-foreground bg-transparent border-none outline-none cursor-pointer hover:text-foreground transition-colors"
         >
-          <option value="newest">Newest</option>
-          <option value="downloads">Most downloaded</option>
-          <option value="views">Most viewed</option>
+          <option value="downloads">Sort: Most Downloaded</option>
+          <option value="views">Sort: Most Viewed</option>
+          <option value="newest">Sort: Newest</option>
         </select>
       </div>
 
-      <div className="flex flex-wrap gap-2 mb-5" role="group" aria-label="Filter by type">
-        <TypeChip label="All types" active={!type} onClick={() => updateParam("type", "")} />
-        {(Object.keys(RESOURCE_TYPE_LABELS) as ResourceType[]).map((t) => (
-          <TypeChip
-            key={t}
-            label={RESOURCE_TYPE_LABELS[t]}
-            active={type === t}
-            onClick={() => updateParam("type", type === t ? "" : t)}
-          />
-        ))}
-      </div>
-
-      {actionError && (
-        <div className="mb-4 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg px-4 py-2" role="alert">
-          {actionError}
-        </div>
+      {error && (
+        <div className="bg-destructive/10 border border-destructive/30 text-destructive rounded-xl p-4 mb-4 text-sm">{error}</div>
       )}
 
       {loading ? (
-        <p className="text-sm text-gray-500">Loading resources...</p>
-      ) : error ? (
-        <div className="bg-red-50 border border-red-200 text-red-700 rounded-xl p-5">{error}</div>
-      ) : filtered.length === 0 ? (
-        <div className="bg-white border border-dashed border-gray-300 rounded-xl p-10 text-center">
-          <BookOpen className="mx-auto text-gray-300" size={40} />
-          <p className="mt-3 font-medium text-gray-700">
-            {resources.length === 0 ? "No resources shared yet" : "No resources match your filters"}
+        <div className={`grid gap-4 ${view === "grid" ? "sm:grid-cols-2 lg:grid-cols-3" : "grid-cols-1"}`}>
+          <p className="sr-only">Loading resources...</p>
+          {Array.from({ length: 6 }).map((_, i) => (
+            <SkeletonCard key={i} />
+          ))}
+        </div>
+      ) : filtered.length === 0 && !error ? (
+        <div className="flex flex-col items-center justify-center py-20 text-center">
+          <div className="w-16 h-16 rounded-2xl bg-muted flex items-center justify-center mb-4">
+            <BookOpen size={32} className="text-muted-foreground" />
+          </div>
+          <h3 className="text-foreground font-semibold mb-2">No resources found</h3>
+          <p className="text-muted-foreground text-sm max-w-xs">
+            Try adjusting your search or filters. Be the first to upload a resource for this course!
           </p>
-          <p className="text-sm text-gray-500 mt-1">
-            {resources.length === 0 ? "Help your coursemates by uploading your notes." : "Try a different search."}
-          </p>
+          <Link
+            to={token ? "/resources/upload" : "/login"}
+            className="mt-4 bg-accent hover:bg-accent/90 text-white text-sm font-medium px-5 py-2 rounded-lg transition-colors"
+          >
+            Upload resource
+          </Link>
         </div>
       ) : (
-        <>
-          <p className="text-xs text-gray-500 mb-3">{pluralize(filtered.length, "resource")}</p>
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {filtered.map((r) => (
-              <article key={r.id} className="bg-white border border-gray-200 rounded-xl p-4 flex flex-col hover:shadow-sm hover:border-blue-200 transition-all">
-                <div className="flex items-start gap-3">
-                  <span
-                    className={`shrink-0 w-11 h-11 rounded-lg flex flex-col items-center justify-center text-[10px] font-bold ${
-                      FILE_COLORS[r.fileType] ?? "bg-gray-100 text-gray-600"
-                    }`}
-                  >
-                    <FileText size={16} />
-                    {r.fileType || "FILE"}
-                  </span>
-                  <div className="min-w-0">
-                    <h2 className="font-semibold text-gray-900 leading-snug line-clamp-2">{r.title}</h2>
-                    <p className="text-xs text-gray-500 mt-0.5">{RESOURCE_TYPE_LABELS[r.resourceType] ?? r.resourceType}</p>
-                  </div>
-                </div>
-
-                {r.description && <p className="text-sm text-gray-600 mt-3 line-clamp-3">{r.description}</p>}
-
-                <div className="flex flex-wrap gap-1.5 mt-3 text-xs">
-                  <button
-                    onClick={() => updateParam("course", r.courseCode)}
-                    className="bg-blue-50 text-blue-700 font-medium px-2 py-0.5 rounded hover:bg-blue-100"
-                  >
-                    {r.courseCode}
-                  </button>
-                  {r.courseName && <span className="bg-gray-100 text-gray-600 px-2 py-0.5 rounded">{r.courseName}</span>}
-                  {(r.year || r.semester) && (
-                    <span className="bg-gray-100 text-gray-600 px-2 py-0.5 rounded">
-                      {[r.year, r.semester].filter(Boolean).join(" · ")}
-                    </span>
-                  )}
-                </div>
-
-                <div className="mt-auto pt-4">
-                  <div className="flex items-center justify-between text-xs text-gray-500 mb-3">
-                    <span className="truncate">
-                      by {r.uploaderName} · {timeAgo(r.createdAt)}
-                    </span>
-                    <span className="flex items-center gap-2 shrink-0">
-                      <span className="inline-flex items-center gap-0.5" title="Downloads">
-                        <Download size={12} /> {r.downloadCount}
-                      </span>
-                      <span className="inline-flex items-center gap-0.5" title="Views">
-                        <Eye size={12} /> {r.viewCount}
-                      </span>
-                    </span>
-                  </div>
-                  <div className="flex gap-2">
-                    <button
-                      onClick={() => handleDownload(r)}
-                      className="flex-1 inline-flex items-center justify-center gap-1.5 bg-blue-600 text-white text-sm font-medium py-2 rounded-lg hover:bg-blue-700"
-                    >
-                      <Download size={15} /> Download
-                    </button>
-                    {(user?.id === r.uploaderId || isModerator) && (
-                      <button
-                        onClick={() => handleDelete(r)}
-                        aria-label={`Delete ${r.title}`}
-                        className="px-3 border border-gray-200 rounded-lg text-gray-500 hover:text-red-600 hover:border-red-200"
-                      >
-                        <Trash2 size={15} />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </article>
-            ))}
-          </div>
-        </>
+        <div className={`grid gap-4 ${view === "grid" ? "sm:grid-cols-2 lg:grid-cols-3" : "grid-cols-1"}`}>
+          {filtered.map((r) => (
+            <ResourceCard key={r.id} resource={r} layout={view} />
+          ))}
+        </div>
       )}
     </div>
-  );
-}
-
-function TypeChip({ label, active, onClick }: { label: string; active: boolean; onClick: () => void }) {
-  return (
-    <button
-      onClick={onClick}
-      aria-pressed={active}
-      className={`text-xs font-medium px-3 py-1.5 rounded-full border transition-colors ${
-        active ? "bg-blue-600 border-blue-600 text-white" : "bg-white border-gray-200 text-gray-700 hover:border-blue-300"
-      }`}
-    >
-      {label}
-    </button>
   );
 }
 

@@ -1,9 +1,10 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useRef, useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft } from "lucide-react";
+import { ChevronLeft, Bold, Italic, Code, SquareCode } from "lucide-react";
 import { createThread, getThreadById, updateThread } from "../api/forumApi";
 import { getErrorMessage } from "../api/config";
 import RichText from "../components/RichText";
+import { wrapSelection } from "../utils/editor";
 import { normalizeCourseCode } from "../utils/format";
 
 const DRAFT_KEY = "agora:thread-draft";
@@ -34,6 +35,7 @@ function CreateThread() {
   const editId = id ? Number(id) : null;
   const isEditing = editId !== null;
 
+  const bodyRef = useRef<HTMLTextAreaElement>(null);
   const [initial] = useState<Draft>(() => (isEditing ? { title: "", body: "", courseTag: "" } : loadDraft()));
   const [title, setTitle] = useState(initial.title);
   const [body, setBody] = useState(initial.body);
@@ -101,30 +103,30 @@ function CreateThread() {
   }
 
   if (loadingThread) {
-    return <div className="max-w-3xl mx-auto p-6 text-sm text-gray-500">Loading question...</div>;
+    return <div className="max-w-2xl mx-auto px-4 py-8 text-sm text-muted-foreground">Loading question...</div>;
   }
 
   return (
-    <div className="max-w-3xl mx-auto p-4 sm:p-6">
+    <div className="max-w-2xl mx-auto px-4 py-8">
       <Link
-        to={isEditing ? `/threads/${editId}` : "/"}
-        className="inline-flex items-center gap-1 text-sm text-gray-600 hover:text-blue-600"
+        to={isEditing ? `/threads/${editId}` : "/discussions"}
+        className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground mb-6 transition-colors"
       >
-        <ArrowLeft size={16} /> {isEditing ? "Back to question" : "Back to forum"}
+        <ChevronLeft size={16} /> {isEditing ? "Back to question" : "Back to Discussions"}
       </Link>
 
-      <h1 className="text-2xl font-bold mt-3 mb-1 text-gray-900">
+      <h1 className="text-2xl font-bold mb-1 text-foreground">
         {isEditing ? "Edit your question" : "Ask a Question"}
       </h1>
       {!isEditing && (
-        <p className="text-sm text-gray-500 mb-5">
+        <p className="text-sm text-muted-foreground mb-5">
           Be specific: say what you tried and where you got stuck. Good questions get faster answers.
         </p>
       )}
 
-      <form onSubmit={handleSubmit} className="space-y-5 bg-white border border-gray-200 rounded-xl p-4 sm:p-6 mt-4">
+      <form onSubmit={handleSubmit} className="space-y-5 mt-6">
         <div>
-          <label htmlFor="title" className="block text-sm font-medium mb-1">Title</label>
+          <label htmlFor="title" className="block text-sm font-medium text-foreground mb-1.5">Title</label>
           <input
             id="title"
             type="text"
@@ -132,15 +134,15 @@ function CreateThread() {
             maxLength={TITLE_MAX}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="e.g. How does recursion work in Java?"
-            className="w-full border border-gray-300 rounded-lg p-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400"
+            className="w-full border border-border rounded-xl px-4 py-2.5 bg-card text-foreground placeholder:text-muted-foreground outline-none text-sm focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/50"
           />
-          <p className="text-xs text-gray-400 mt-1 text-right">
+          <p className="text-xs text-muted-foreground/70 mt-1 text-right">
             {title.length}/{TITLE_MAX}
           </p>
         </div>
 
         <div>
-          <label htmlFor="courseTag" className="block text-sm font-medium mb-1">Course Tag</label>
+          <label htmlFor="courseTag" className="block text-sm font-medium text-foreground mb-1.5">Course Tag</label>
           <input
             id="courseTag"
             type="text"
@@ -148,50 +150,72 @@ function CreateThread() {
             maxLength={20}
             onChange={(e) => setCourseTag(e.target.value)}
             placeholder="e.g. CS201"
-            className="w-full sm:w-60 border border-gray-300 rounded-lg p-2.5 text-sm uppercase placeholder:normal-case focus:outline-none focus:ring-2 focus:ring-blue-400"
+            className="w-full sm:w-60 border border-border rounded-xl px-4 py-2.5 bg-card text-foreground placeholder:text-muted-foreground outline-none text-sm uppercase placeholder:normal-case focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/50"
           />
-          <p className="text-xs text-gray-400 mt-1">Optional. Helps coursemates find your question.</p>
+          <p className="text-xs text-muted-foreground/70 mt-1">Optional. Helps coursemates find your question.</p>
         </div>
 
         <div>
           <div className="flex justify-between items-end mb-1">
-            <label htmlFor="body" className="block text-sm font-medium">Details</label>
-            <div className="flex text-xs bg-gray-100 rounded-md p-0.5">
+            <label htmlFor="body" className="block text-sm font-medium text-foreground">Details</label>
+            <div className="flex text-xs bg-muted/50 rounded-lg p-0.5">
               <button
                 type="button"
                 onClick={() => setPreview(false)}
-                className={`px-2 py-1 rounded ${!preview ? "bg-white shadow-sm" : "text-gray-500"}`}
+                className={`px-3 py-1 rounded-md font-medium ${!preview ? "bg-background text-foreground shadow-sm" : "text-muted-foreground"}`}
               >
                 Write
               </button>
               <button
                 type="button"
                 onClick={() => setPreview(true)}
-                className={`px-2 py-1 rounded ${preview ? "bg-white shadow-sm" : "text-gray-500"}`}
+                className={`px-3 py-1 rounded-md font-medium ${preview ? "bg-background text-foreground shadow-sm" : "text-muted-foreground"}`}
               >
                 Preview
               </button>
             </div>
           </div>
           {preview ? (
-            <div className="min-h-40 border border-gray-200 rounded-lg p-3 bg-gray-50">
-              {body.trim() ? <RichText text={body} className="text-sm" /> : <p className="text-sm text-gray-400">Nothing to preview yet.</p>}
+            <div className="min-h-40 border border-border rounded-xl p-4 bg-card">
+              {body.trim() ? <RichText text={body} className="text-sm" /> : <p className="text-sm text-muted-foreground/70">Nothing to preview yet.</p>}
             </div>
           ) : (
-            <textarea
-              id="body"
-              value={body}
-              maxLength={BODY_MAX}
-              onChange={(e) => setBody(e.target.value)}
-              placeholder="Describe your question in detail..."
-              rows={9}
-              className="w-full border border-gray-300 rounded-lg p-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400"
-            />
+            <div className="bg-card border border-border rounded-xl overflow-hidden focus-within:ring-2 focus-within:ring-accent/30 focus-within:border-accent/50">
+              <div className="flex items-center gap-1 px-3 py-2 border-b border-border bg-muted/20">
+                <span className="text-xs text-muted-foreground mr-2">Format:</span>
+                {[
+                  { icon: Bold, label: "Bold", before: "**", after: "**" },
+                  { icon: Italic, label: "Italic", before: "*", after: "*" },
+                  { icon: Code, label: "Inline code", before: "`", after: "`" },
+                  { icon: SquareCode, label: "Code block", before: "```\n", after: "\n```" },
+                ].map(({ icon: Icon, label, before, after }) => (
+                  <button
+                    key={label}
+                    type="button"
+                    title={label}
+                    aria-label={label}
+                    onClick={() => bodyRef.current && wrapSelection(bodyRef.current, before, after, setBody)}
+                    className="p-1.5 rounded-lg hover:bg-muted transition-colors text-muted-foreground hover:text-foreground"
+                  >
+                    <Icon size={14} />
+                  </button>
+                ))}
+              </div>
+              <textarea
+                ref={bodyRef}
+                id="body"
+                value={body}
+                maxLength={BODY_MAX}
+                onChange={(e) => setBody(e.target.value)}
+                placeholder="Describe your question in detail..."
+                rows={9}
+                className="w-full bg-transparent px-4 py-3 text-sm text-foreground placeholder:text-muted-foreground outline-none resize-y"
+              />
+            </div>
           )}
-          <div className="flex justify-between text-xs text-gray-400 mt-1">
+          <div className="flex justify-between text-xs text-muted-foreground/70 mt-1">
             <span>
-              Wrap code in <code className="bg-gray-100 px-1 rounded">```</code> for a code block, or{" "}
-              <code className="bg-gray-100 px-1 rounded">`backticks`</code> inline.
+              **bold**, *italic*, `code` and ``` code blocks are supported.
             </span>
             <span>
               {body.length}/{BODY_MAX}
@@ -199,13 +223,13 @@ function CreateThread() {
           </div>
         </div>
 
-        {error && <p className="text-red-600 text-sm" role="alert">{error}</p>}
+        {error && <p className="text-destructive text-sm" role="alert">{error}</p>}
 
         <div className="flex items-center gap-3">
           <button
             type="submit"
             disabled={submitting}
-            className="bg-blue-600 text-white text-sm font-medium px-5 py-2.5 rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50"
+            className="bg-accent text-white text-sm font-semibold px-6 py-3 rounded-xl hover:bg-accent/90 transition-all hover:shadow-lg hover:shadow-accent/20 disabled:opacity-40"
           >
             {submitting ? (isEditing ? "Saving..." : "Posting...") : isEditing ? "Save Changes" : "Post Question"}
           </button>
@@ -217,7 +241,7 @@ function CreateThread() {
                 setBody("");
                 setCourseTag("");
               }}
-              className="text-sm text-gray-500 hover:text-red-600"
+              className="text-sm text-muted-foreground hover:text-destructive"
             >
               Discard draft
             </button>

@@ -31,6 +31,10 @@ export function getErrorMessage(
     if (data && typeof data.message === "string" && data.message) {
       return data.message;
     }
+    // The backend always sends a message with its errors, so a bare 5xx means it's down or unreachable
+    if (error.response.status >= 500) {
+      return "Can't reach the server. Make sure the backend is running, then try again.";
+    }
     if (error.response.status === 401) return "Please log in to continue.";
     if (error.response.status === 403) return "You don't have permission to do that.";
     if (error.response.status === 404) return "Not found.";

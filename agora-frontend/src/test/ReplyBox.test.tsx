@@ -10,7 +10,7 @@ vi.mock("../api/forumApi", () => ({
 describe("ReplyBox", () => {
   it("renders the textarea and submit button", () => {
     render(<ReplyBox threadId={1} onReplyAdded={() => {}} />);
-    expect(screen.getByPlaceholderText("Share your answer or thoughts...")).toBeInTheDocument();
+    expect(screen.getByLabelText("Your answer")).toBeInTheDocument();
     expect(screen.getByText("Post Reply")).toBeInTheDocument();
   });
 
@@ -18,7 +18,7 @@ describe("ReplyBox", () => {
     const user = userEvent.setup();
     render(<ReplyBox threadId={1} onReplyAdded={() => {}} />);
 
-    const textarea = screen.getByPlaceholderText("Share your answer or thoughts...");
+    const textarea = screen.getByLabelText("Your answer");
     await user.type(textarea, "This is my reply");
 
     expect(textarea).toHaveValue("This is my reply");
@@ -28,7 +28,7 @@ describe("ReplyBox", () => {
     const user = userEvent.setup();
     render(<ReplyBox threadId={1} onReplyAdded={() => {}} />);
 
-    const textarea = screen.getByPlaceholderText("Share your answer or thoughts...");
+    const textarea = screen.getByLabelText("Your answer");
     await user.type(textarea, "This is my reply");
     await user.click(screen.getByText("Post Reply"));
 

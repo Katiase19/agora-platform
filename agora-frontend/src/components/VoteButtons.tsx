@@ -31,17 +31,17 @@ function VoteButtons({
         title={inactive ? disabledReason : liked ? "Remove thumbs up" : "Thumbs up"}
         aria-label="Upvote"
         aria-pressed={liked}
-        className={`p-1.5 rounded-full transition-all active:scale-90 disabled:cursor-not-allowed disabled:opacity-50 ${
+        className={`p-1.5 rounded-lg transition-all active:scale-90 disabled:cursor-not-allowed disabled:opacity-50 ${
           liked
-            ? "text-emerald-600 bg-emerald-100 hover:bg-emerald-200"
-            : "text-gray-400 hover:text-emerald-600 hover:bg-emerald-50"
+            ? "text-accent bg-accent/10"
+            : "text-muted-foreground hover:text-accent hover:bg-accent/5"
         }`}
       >
         <ThumbsUp size={18} strokeWidth={2} fill={liked ? "currentColor" : "none"} />
       </button>
       <span
-        className={`text-sm font-bold tabular-nums ${
-          liked ? "text-emerald-600" : disliked ? "text-rose-600" : "text-gray-700"
+        className={`text-base font-bold tabular-nums ${
+          liked ? "text-accent" : disliked ? "text-destructive" : "text-foreground"
         }`}
         aria-label={`Score ${voteScore}`}
       >
@@ -54,10 +54,10 @@ function VoteButtons({
         title={inactive ? disabledReason : disliked ? "Remove thumbs down" : "Thumbs down"}
         aria-label="Downvote"
         aria-pressed={disliked}
-        className={`p-1.5 rounded-full transition-all active:scale-90 disabled:cursor-not-allowed disabled:opacity-50 ${
+        className={`p-1.5 rounded-lg transition-all active:scale-90 disabled:cursor-not-allowed disabled:opacity-50 ${
           disliked
-            ? "text-rose-600 bg-rose-100 hover:bg-rose-200"
-            : "text-gray-400 hover:text-rose-600 hover:bg-rose-50"
+            ? "text-destructive bg-destructive/10"
+            : "text-muted-foreground hover:text-destructive hover:bg-destructive/5"
         }`}
       >
         <ThumbsDown size={18} strokeWidth={2} fill={disliked ? "currentColor" : "none"} />

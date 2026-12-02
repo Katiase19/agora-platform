@@ -62,3 +62,21 @@ export const RESOURCE_TYPE_LABELS: Record<ResourceType, string> = {
 export function normalizeCourseCode(code: string): string {
   return code.trim().toUpperCase().replace(/\s+/g, "");
 }
+
+/** Colour per resource type, from the design's chart palette. */
+export const RESOURCE_TYPE_COLORS: Record<ResourceType, string> = {
+  LECTURE_NOTES: "#2e6db4",
+  PAST_QUESTION: "#34c38f",
+  PERSONAL_NOTES: "#f7b731",
+  QUIZ: "#a855f7",
+  TEXTBOOK_CHAPTER: "#e05c5c",
+  OTHER: "#4a9fd4",
+};
+
+/** "Good morning" / "Good afternoon" / "Good evening" */
+export function greeting(now: Date = new Date()): string {
+  const hour = now.getHours();
+  if (hour < 12) return "Good morning";
+  if (hour < 17) return "Good afternoon";
+  return "Good evening";
+}

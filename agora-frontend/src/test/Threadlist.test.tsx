@@ -76,10 +76,10 @@ describe("ThreadList", () => {
     expect(within(list).getByText("CS305")).toBeInTheDocument();
   });
 
-  it("shows resolved badge on resolved threads", async () => {
+  it("shows the answered badge on resolved threads", async () => {
     renderThreadList();
     await waitFor(() => {
-      expect(screen.getByText("Resolved")).toBeInTheDocument();
+      expect(screen.getByText("✓ Answered")).toBeInTheDocument();
     });
   });
 
@@ -106,7 +106,7 @@ describe("ThreadList", () => {
     renderThreadList();
     await waitForThreads();
 
-    await user.click(screen.getByLabelText("Filter by course CS305"));
+    await user.selectOptions(screen.getByLabelText("Filter by course"), "CS305");
 
     expect(screen.queryByText("How does binary search work?")).not.toBeInTheDocument();
     expect(screen.getByText("Past questions for Database Systems?")).toBeInTheDocument();
@@ -121,6 +121,17 @@ describe("ThreadList", () => {
 
     expect(screen.queryByText("How does binary search work?")).not.toBeInTheDocument();
     expect(screen.getByText("Past questions for Database Systems?")).toBeInTheDocument();
+  });
+
+  it("shows only solved threads with the Solved tab", async () => {
+    const user = userEvent.setup();
+    renderThreadList();
+    await waitForThreads();
+
+    await user.click(screen.getByRole("button", { name: "Solved" }));
+
+    expect(screen.getByText("How does binary search work?")).toBeInTheDocument();
+    expect(screen.queryByText("Past questions for Database Systems?")).not.toBeInTheDocument();
   });
 
   it("shows an empty state when nothing matches", async () => {

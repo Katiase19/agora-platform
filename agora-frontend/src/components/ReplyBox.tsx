@@ -1,6 +1,8 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
+import { Bold, Italic, Code, SquareCode, MessageSquare } from "lucide-react";
 import { createReply } from "../api/forumApi";
 import { getErrorMessage } from "../api/config";
+import { wrapSelection } from "../utils/editor";
 
 interface ReplyBoxProps {
   threadId: number;
@@ -9,10 +11,18 @@ interface ReplyBoxProps {
 
 const MAX_LENGTH = 5000;
 
+const FORMATS = [
+  { icon: Bold, label: "Bold", before: "**", after: "**" },
+  { icon: Italic, label: "Italic", before: "*", after: "*" },
+  { icon: Code, label: "Inline code", before: "`", after: "`" },
+  { icon: SquareCode, label: "Code block", before: "```\n", after: "\n```" },
+];
+
 function ReplyBox({ threadId, onReplyAdded }: ReplyBoxProps) {
   const [replyText, setReplyText] = useState("");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   function handleSubmit(event?: FormEvent) {
     event?.preventDefault();
@@ -32,37 +42,52 @@ function ReplyBox({ threadId, onReplyAdded }: ReplyBoxProps) {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="bg-white border border-gray-200 rounded-xl p-4">
-      <h3 className="text-sm font-semibold mb-2 text-gray-900">Your answer</h3>
+    <form onSubmit={handleSubmit} className="bg-card border border-border rounded-2xl overflow-hidden">
+      <div className="flex items-center gap-1 p-3 border-b border-border bg-muted/20">
+        <span className="text-xs text-muted-foreground mr-2">Format:</span>
+        {FORMATS.map(({ icon: Icon, label, before, after }) => (
+          <button
+            key={label}
+            type="button"
+            title={label}
+            aria-label={label}
+            onClick={() => textareaRef.current && wrapSelection(textareaRef.current, before, after, setReplyText)}
+            className="p-1.5 rounded-lg hover:bg-muted transition-colors text-muted-foreground hover:text-foreground"
+          >
+            <Icon size={14} />
+          </button>
+        ))}
+        <span className="ml-auto text-xs text-muted-foreground tabular-nums">
+          {replyText.length}/{MAX_LENGTH}
+        </span>
+      </div>
       <textarea
+        ref={textareaRef}
         value={replyText}
         onChange={(e) => setReplyText(e.target.value)}
         onKeyDown={(e) => {
           // Ctrl/Cmd + Enter posts the reply
           if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) handleSubmit();
         }}
-        placeholder="Share your answer or thoughts..."
+        placeholder="Write your answer here… Be specific, clear, and helpful."
+        aria-label="Your answer"
         maxLength={MAX_LENGTH}
-        className="w-full border border-gray-300 rounded-lg p-3 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400"
         rows={5}
+        className="w-full bg-transparent px-5 py-4 text-sm text-foreground placeholder:text-muted-foreground outline-none resize-none"
       />
-      <div className="flex flex-wrap items-center justify-between gap-2 mt-1 text-xs text-gray-400">
-        <span>
-          Tip: wrap code in <code className="bg-gray-100 px-1 rounded">```</code> for a code block.
-          Ctrl+Enter to post.
+      {error && <p className="text-destructive text-sm px-5 pb-2">{error}</p>}
+      <div className="flex flex-wrap items-center justify-between gap-2 p-4 border-t border-border bg-muted/10">
+        <span className="text-xs text-muted-foreground">
+          **bold**, *italic*, `code` and ``` blocks supported · Ctrl+Enter to post
         </span>
-        <span>
-          {replyText.length}/{MAX_LENGTH}
-        </span>
+        <button
+          type="submit"
+          disabled={submitting || replyText.trim() === ""}
+          className="bg-accent hover:bg-accent/90 disabled:opacity-40 disabled:cursor-not-allowed text-white text-sm font-medium px-5 py-2 rounded-xl transition-all flex items-center gap-2"
+        >
+          <MessageSquare size={16} /> {submitting ? "Posting..." : "Post Reply"}
+        </button>
       </div>
-      {error && <p className="text-red-600 text-sm mt-2">{error}</p>}
-      <button
-        type="submit"
-        disabled={submitting || replyText.trim() === ""}
-        className="mt-3 bg-blue-600 text-white text-sm font-medium px-4 py-2 rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-      >
-        {submitting ? "Posting..." : "Post Reply"}
-      </button>
     </form>
   );
 }

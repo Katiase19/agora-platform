@@ -34,3 +34,6 @@ build/
 
 
 uploads/
+
+# Exported Figma Make design (reference only, not part of the app)
+figma-design/

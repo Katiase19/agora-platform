@@ -1,40 +1,76 @@
 import { useState, useEffect, useMemo } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { Search, MessageSquare, Eye, CheckCircle2, Plus, X, TrendingUp, Download } from "lucide-react";
-import type { ResourceResponse, ThreadResponse } from "../types/forum";
+import {
+  Search,
+  MessageSquare,
+  Plus,
+  X,
+  Flame,
+  HelpCircle,
+  CheckCircle2,
+  Clock,
+  ThumbsUp,
+  Eye,
+} from "lucide-react";
+import type { ThreadResponse } from "../types/forum";
 import { getThreads } from "../api/forumApi";
-import { getTrendingResources } from "../api/resourceApi";
+import { getBookmarks } from "../api/bookmarkApi";
 import { getErrorMessage } from "../api/config";
 import { useAuth } from "../api/AuthContext";
-import Avatar from "../components/Avatar";
+import BookmarkButton from "../components/BookmarkButton";
 import { pluralize, timeAgo } from "../utils/format";
 
 type SortKey = "newest" | "votes" | "views" | "replies";
-type FilterKey = "all" | "unanswered" | "open" | "solved";
+type TabKey = "all" | "trending" | "unanswered" | "solved";
 
 const SORTS: { key: SortKey; label: string }[] = [
-  { key: "newest", label: "Newest" },
-  { key: "votes", label: "Top voted" },
-  { key: "views", label: "Most viewed" },
-  { key: "replies", label: "Most replies" },
+  { key: "newest", label: "Most Recent" },
+  { key: "votes", label: "Most Votes" },
+  { key: "replies", label: "Most Replies" },
+  { key: "views", label: "Most Viewed" },
 ];
 
-const FILTERS: { key: FilterKey; label: string }[] = [
-  { key: "all", label: "All" },
-  { key: "unanswered", label: "Unanswered" },
-  { key: "open", label: "Open" },
-  { key: "solved", label: "Solved" },
+const TABS: { key: TabKey; label: string; icon: typeof MessageSquare }[] = [
+  { key: "all", label: "All", icon: MessageSquare },
+  { key: "trending", label: "Trending", icon: Flame },
+  { key: "unanswered", label: "Unanswered", icon: HelpCircle },
+  { key: "solved", label: "Solved", icon: CheckCircle2 },
 ];
 
 const PAGE_SIZE = 15;
 
+/** Activity score for the Trending tab: votes and replies, favouring recent threads. */
+function trendingScore(t: ThreadResponse, now: number) {
+  const ageDays = Math.max(0, (now - new Date(t.createdAt).getTime()) / 86_400_000);
+  return (t.voteScore * 2 + t.replyCount * 3 + t.viewCount * 0.1) / Math.pow(ageDays + 2, 1.2);
+}
+
+function SkeletonThread() {
+  return (
+    <div className="bg-card border border-border rounded-xl p-5 animate-pulse">
+      <div className="flex gap-4">
+        <div className="w-10 h-12 bg-muted rounded" />
+        <div className="flex-1 space-y-2">
+          <div className="h-4 bg-muted rounded w-3/4" />
+          <div className="h-3 bg-muted rounded w-1/2" />
+          <div className="flex gap-2 mt-2">
+            <div className="h-5 w-16 bg-muted rounded-full" />
+            <div className="h-5 w-20 bg-muted rounded-full" />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function ThreadList() {
   const [threads, setThreads] = useState<ThreadResponse[]>([]);
-  const [trending, setTrending] = useState<ResourceResponse[]>([]);
+  const [savedIds, setSavedIds] = useState<Set<number>>(new Set());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [visible, setVisible] = useState(PAGE_SIZE);
   const [reloadKey, setReloadKey] = useState(0);
+  const [now] = useState(() => Date.now());
   const { token } = useAuth();
 
   // Search/filter state lives in the URL so it survives refreshes and can be linked to
@@ -42,7 +78,7 @@ function ThreadList() {
   const query = params.get("q") ?? "";
   const course = params.get("course") ?? "";
   const sort = (params.get("sort") as SortKey) || "newest";
-  const filter = (params.get("filter") as FilterKey) || "all";
+  const tab = (params.get("tab") as TabKey) || "all";
 
   function updateParam(key: string, value: string, defaultValue = "") {
     const next = new URLSearchParams(params);
@@ -72,32 +108,35 @@ function ThreadList() {
     };
   }, [reloadKey]);
 
+  // Which threads the user has bookmarked, so the bookmark icons show the right state
   useEffect(() => {
-    getTrendingResources()
-      .then((data) => setTrending(Array.isArray(data) ? data.slice(0, 5) : []))
-      .catch(() => setTrending([]));
-  }, []);
+    if (!token) return;
+    getBookmarks()
+      .then((list) => setSavedIds(new Set(list.map((t) => t.id))))
+      .catch(() => setSavedIds(new Set()));
+  }, [token]);
 
-  const courseCounts = useMemo(() => {
+  const courses = useMemo(() => {
     const counts = new Map<string, number>();
     for (const t of threads) {
       if (t.courseTag) counts.set(t.courseTag, (counts.get(t.courseTag) ?? 0) + 1);
     }
-    return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    return [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0]));
   }, [threads]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     const result = threads.filter((t) => {
       if (course && t.courseTag !== course) return false;
-      if (filter === "unanswered" && t.replyCount > 0) return false;
-      if (filter === "open" && t.isResolved) return false;
-      if (filter === "solved" && !t.isResolved) return false;
+      if (tab === "unanswered" && t.replyCount > 0) return false;
+      if (tab === "solved" && !t.isResolved) return false;
       if (!q) return true;
-      return [t.title, t.body, t.courseTag ?? "", t.authorName].some((field) =>
-        field.toLowerCase().includes(q)
-      );
+      return [t.title, t.body, t.courseTag ?? "", t.authorName].some((field) => field.toLowerCase().includes(q));
     });
+
+    if (tab === "trending") {
+      return [...result].sort((a, b) => trendingScore(b, now) - trendingScore(a, now));
+    }
 
     const byDate = (a: ThreadResponse, b: ThreadResponse) =>
       new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
@@ -108,38 +147,113 @@ function ThreadList() {
       replies: (a, b) => b.replyCount - a.replyCount || byDate(a, b),
     };
     return [...result].sort(sorters[sort] ?? byDate);
-  }, [threads, query, course, filter, sort]);
+  }, [threads, query, course, tab, sort, now]);
 
-  const stats = useMemo(
-    () => ({
-      total: threads.length,
-      solved: threads.filter((t) => t.isResolved).length,
-      unanswered: threads.filter((t) => t.replyCount === 0).length,
-    }),
-    [threads]
-  );
+  const hasActiveFilters = Boolean(query || course || tab !== "all");
+  const newThreadLink = token ? "/create" : "/login";
 
-  if (loading) {
-    return (
-      <div className="max-w-6xl mx-auto p-4 sm:p-6">
-        <p className="text-sm text-gray-500 mb-4">Loading threads...</p>
+  return (
+    <div className="max-w-4xl mx-auto px-4 py-8">
+      {/* Header */}
+      <div className="flex items-start justify-between gap-3 mb-6">
+        <div>
+          <h1 className="text-foreground mb-1 text-2xl font-bold">Discussions</h1>
+          <p className="text-muted-foreground text-sm">Ask questions, share insights, learn together</p>
+        </div>
+        <Link
+          to={newThreadLink}
+          state={token ? undefined : { from: "/create" }}
+          className="flex items-center gap-2 bg-accent hover:bg-accent/90 text-white text-sm font-medium px-4 py-2.5 rounded-xl transition-all hover:shadow-lg hover:shadow-accent/20 shrink-0"
+        >
+          <Plus size={16} /> New Thread
+        </Link>
+      </div>
+
+      {/* Tabs */}
+      <div className="flex flex-wrap items-center gap-1 bg-muted/50 rounded-xl p-1 mb-5 w-fit" role="group" aria-label="Filter threads">
+        {TABS.map(({ key, label, icon: Icon }) => (
+          <button
+            key={key}
+            onClick={() => updateParam("tab", key, "all")}
+            aria-pressed={tab === key}
+            className={`flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
+              tab === key ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <Icon size={14} aria-hidden="true" /> {label}
+          </button>
+        ))}
+      </div>
+
+      {/* Search + filters */}
+      <div className="flex flex-col sm:flex-row gap-3 mb-5">
+        <div className="relative flex-1">
+          <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => updateParam("q", e.target.value)}
+            placeholder="Search discussions…"
+            aria-label="Search threads"
+            className="w-full bg-card border border-border rounded-xl py-2.5 pl-9 pr-4 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/50 transition-all"
+          />
+        </div>
+        <select
+          value={course}
+          onChange={(e) => updateParam("course", e.target.value)}
+          aria-label="Filter by course"
+          className="bg-card border border-border rounded-xl px-4 py-2.5 text-sm text-foreground outline-none focus:ring-2 focus:ring-accent/30 cursor-pointer"
+        >
+          <option value="">All Courses</option>
+          {courses.map(([tag, count]) => (
+            <option key={tag} value={tag}>
+              {tag} ({count})
+            </option>
+          ))}
+        </select>
+        <select
+          value={sort}
+          onChange={(e) => updateParam("sort", e.target.value, "newest")}
+          aria-label="Sort threads"
+          disabled={tab === "trending"}
+          title={tab === "trending" ? "Trending is sorted by recent activity" : undefined}
+          className="bg-card border border-border rounded-xl px-4 py-2.5 text-sm text-foreground outline-none focus:ring-2 focus:ring-accent/30 cursor-pointer disabled:opacity-50"
+        >
+          {SORTS.map((s) => (
+            <option key={s.key} value={s.key}>
+              {s.label}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {hasActiveFilters && !loading && !error && (
+        <div className="flex flex-wrap items-center gap-2 mb-4 text-sm text-muted-foreground">
+          <span>{pluralize(filtered.length, "result")}</span>
+          {course && (
+            <button
+              onClick={() => updateParam("course", "")}
+              className="inline-flex items-center gap-1 bg-accent/10 text-accent text-xs font-medium px-2 py-1 rounded-full hover:bg-accent/20"
+            >
+              {course} <X size={12} />
+            </button>
+          )}
+          <button onClick={() => setParams({}, { replace: true })} className="text-xs text-accent hover:underline">
+            Clear all
+          </button>
+        </div>
+      )}
+
+      {/* Thread list */}
+      {loading ? (
         <div className="space-y-3">
+          <p className="sr-only">Loading threads...</p>
           {[1, 2, 3].map((i) => (
-            <div key={i} className="bg-white border border-gray-200 rounded-xl p-5 animate-pulse">
-              <div className="h-4 bg-gray-200 rounded w-2/3 mb-3" />
-              <div className="h-3 bg-gray-100 rounded w-full mb-2" />
-              <div className="h-3 bg-gray-100 rounded w-1/2" />
-            </div>
+            <SkeletonThread key={i} />
           ))}
         </div>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="max-w-3xl mx-auto p-6">
-        <div className="bg-red-50 border border-red-200 text-red-700 rounded-xl p-5">
+      ) : error ? (
+        <div className="bg-destructive/10 border border-destructive/30 text-destructive rounded-xl p-5">
           <p>{error}</p>
           <button
             onClick={() => {
@@ -151,271 +265,134 @@ function ThreadList() {
             Try again
           </button>
         </div>
-      </div>
-    );
-  }
-
-  const hasActiveFilters = Boolean(query || course || filter !== "all");
-
-  return (
-    <div className="max-w-6xl mx-auto p-4 sm:p-6">
-      <div className="flex flex-wrap justify-between items-end gap-3 mb-5">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">Discussion Forum</h1>
-          <p className="text-sm text-gray-500 mt-1">
-            Ask questions, share answers and learn together with your coursemates.
+      ) : filtered.length === 0 ? (
+        <div className="flex flex-col items-center justify-center py-20 text-center">
+          <div className="w-14 h-14 rounded-2xl bg-muted flex items-center justify-center mb-4">
+            <MessageSquare size={28} className="text-muted-foreground" />
+          </div>
+          <h3 className="text-foreground font-semibold mb-2">
+            {threads.length === 0 ? "No discussions yet" : "No questions match your search"}
+          </h3>
+          <p className="text-muted-foreground text-sm max-w-xs mb-4">
+            {threads.length === 0
+              ? "Be the first to start a conversation!"
+              : "Try different keywords or filters."}
           </p>
-        </div>
-        {token && (
           <Link
-            to="/create"
-            className="inline-flex items-center gap-1 bg-blue-600 text-white text-sm font-medium px-4 py-2 rounded-lg hover:bg-blue-700 transition-colors"
+            to={newThreadLink}
+            className="bg-accent hover:bg-accent/90 text-white text-sm font-medium px-5 py-2 rounded-lg transition-colors"
           >
-            <Plus size={16} /> New question
+            Start a discussion
           </Link>
-        )}
-      </div>
-
-      <div className="grid lg:grid-cols-[1fr_280px] gap-6">
-        <div>
-          {/* Search */}
-          <div className="relative mb-3">
-            <Search size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => updateParam("q", e.target.value)}
-              placeholder="Search questions, courses or people..."
-              aria-label="Search threads"
-              className="w-full bg-white border border-gray-300 rounded-lg pl-10 pr-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400"
-            />
-          </div>
-
-          {/* Filters & sorting */}
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-            <div className="flex flex-wrap gap-1 bg-gray-100 p-1 rounded-lg" role="group" aria-label="Filter threads">
-              {FILTERS.map((f) => (
-                <button
-                  key={f.key}
-                  onClick={() => updateParam("filter", f.key, "all")}
-                  aria-pressed={filter === f.key}
-                  className={`text-xs font-medium px-3 py-1.5 rounded-md transition-colors ${
-                    filter === f.key ? "bg-white text-gray-900 shadow-sm" : "text-gray-600 hover:text-gray-900"
-                  }`}
-                >
-                  {f.label}
-                </button>
-              ))}
-            </div>
-            <label className="flex items-center gap-2 text-xs text-gray-500">
-              Sort by
-              <select
-                value={sort}
-                onChange={(e) => updateParam("sort", e.target.value, "newest")}
-                className="bg-white border border-gray-300 rounded-md px-2 py-1.5 text-xs text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-400"
-              >
-                {SORTS.map((s) => (
-                  <option key={s.key} value={s.key}>
-                    {s.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-
-          {hasActiveFilters && (
-            <div className="flex flex-wrap items-center gap-2 mb-3 text-sm text-gray-600">
-              <span>{pluralize(filtered.length, "result")}</span>
-              {course && (
-                <button
-                  onClick={() => updateParam("course", "")}
-                  className="inline-flex items-center gap-1 bg-blue-50 text-blue-700 text-xs font-medium px-2 py-1 rounded-full hover:bg-blue-100"
-                >
-                  Course: {course} <X size={12} />
-                </button>
-              )}
-              <button onClick={() => setParams({}, { replace: true })} className="text-xs text-blue-600 hover:underline">
-                Clear all
-              </button>
-            </div>
-          )}
-
-          {/* Thread list */}
-          {filtered.length === 0 ? (
-            <div className="bg-white border border-dashed border-gray-300 rounded-xl p-10 text-center">
-              <MessageSquare className="mx-auto text-gray-300" size={40} />
-              <p className="mt-3 font-medium text-gray-700">
-                {threads.length === 0 ? "No questions yet" : "No questions match your search"}
-              </p>
-              <p className="text-sm text-gray-500 mt-1">
-                {threads.length === 0 ? "Be the first to start a discussion." : "Try different keywords or filters."}
-              </p>
-              {token && (
-                <Link
-                  to="/create"
-                  className="inline-block mt-4 bg-blue-600 text-white text-sm font-medium px-4 py-2 rounded-lg hover:bg-blue-700"
-                >
-                  Ask a question
-                </Link>
-              )}
-            </div>
-          ) : (
-            <ul className="space-y-3">
-              {filtered.slice(0, visible).map((thread) => (
-                <li key={thread.id}>
-                  <ThreadCard thread={thread} onCourseClick={(c) => updateParam("course", c)} />
-                </li>
-              ))}
-            </ul>
-          )}
-
-          {filtered.length > visible && (
-            <button
-              onClick={() => setVisible((v) => v + PAGE_SIZE)}
-              className="mt-4 w-full bg-white border border-gray-200 rounded-lg py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50"
-            >
-              Show more ({filtered.length - visible} remaining)
-            </button>
-          )}
         </div>
+      ) : (
+        <ul className="space-y-3">
+          {filtered.slice(0, visible).map((thread) => (
+            <li key={thread.id}>
+              <ThreadCard
+                thread={thread}
+                bookmarked={token ? savedIds.has(thread.id) : null}
+                onBookmarkChange={(saved) =>
+                  setSavedIds((ids) => {
+                    const next = new Set(ids);
+                    if (saved) next.add(thread.id);
+                    else next.delete(thread.id);
+                    return next;
+                  })
+                }
+                onCourseClick={(c) => updateParam("course", c)}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
 
-        {/* Sidebar */}
-        <aside className="space-y-4">
-          <div className="bg-white border border-gray-200 rounded-xl p-4 grid grid-cols-3 text-center">
-            <Stat value={stats.total} label="Questions" />
-            <Stat value={stats.solved} label="Solved" />
-            <Stat value={stats.unanswered} label="Need help" />
-          </div>
-
-          {courseCounts.length > 0 && (
-            <div className="bg-white border border-gray-200 rounded-xl p-4">
-              <h2 className="text-sm font-semibold text-gray-900 mb-3">Browse by course</h2>
-              <div className="flex flex-wrap gap-2">
-                {courseCounts.map(([tag, count]) => (
-                  <button
-                    key={tag}
-                    onClick={() => updateParam("course", course === tag ? "" : tag)}
-                    aria-pressed={course === tag}
-                    aria-label={`Filter by course ${tag}`}
-                    className={`text-xs font-medium px-2.5 py-1 rounded-full border transition-colors ${
-                      course === tag
-                        ? "bg-blue-600 border-blue-600 text-white"
-                        : "bg-white border-gray-200 text-gray-700 hover:border-blue-300 hover:text-blue-700"
-                    }`}
-                  >
-                    {tag} <span className="opacity-60">{count}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {trending.length > 0 && (
-            <div className="bg-white border border-gray-200 rounded-xl p-4">
-              <h2 className="text-sm font-semibold text-gray-900 mb-3 flex items-center gap-1.5">
-                <TrendingUp size={15} className="text-blue-600" /> Popular resources
-              </h2>
-              <ul className="space-y-2.5">
-                {trending.map((r) => (
-                  <li key={r.id}>
-                    <Link to={`/resources?q=${encodeURIComponent(r.title)}`} className="group block">
-                      <p className="text-sm text-gray-800 group-hover:text-blue-700 line-clamp-1">{r.title}</p>
-                      <p className="text-xs text-gray-500 flex items-center gap-2">
-                        {r.courseCode}
-                        <span className="inline-flex items-center gap-0.5">
-                          <Download size={11} /> {r.downloadCount}
-                        </span>
-                      </p>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-              <Link to="/resources" className="block mt-3 text-xs font-medium text-blue-600 hover:underline">
-                Browse all resources →
-              </Link>
-            </div>
-          )}
-        </aside>
-      </div>
-    </div>
-  );
-}
-
-function Stat({ value, label }: { value: number; label: string }) {
-  return (
-    <div>
-      <p className="text-lg font-bold text-gray-900">{value}</p>
-      <p className="text-[11px] text-gray-500">{label}</p>
+      {!loading && filtered.length > visible && (
+        <button
+          onClick={() => setVisible((v) => v + PAGE_SIZE)}
+          className="mt-4 w-full bg-card border border-border rounded-xl py-2.5 text-sm font-medium text-foreground hover:border-accent/30"
+        >
+          Show more ({filtered.length - visible} remaining)
+        </button>
+      )}
     </div>
   );
 }
 
 function ThreadCard({
   thread,
+  bookmarked,
+  onBookmarkChange,
   onCourseClick,
 }: {
   thread: ThreadResponse;
+  /** null when logged out (no bookmark button). */
+  bookmarked: boolean | null;
+  onBookmarkChange: (saved: boolean) => void;
   onCourseClick: (course: string) => void;
 }) {
   return (
-    <article className="relative bg-white border border-gray-200 rounded-xl p-4 sm:p-5 hover:border-blue-300 hover:shadow-sm transition-all flex gap-4">
-      {/* Counters */}
-      <div className="hidden sm:flex flex-col items-center gap-2 text-xs text-gray-500 w-16 shrink-0">
-        <div className="text-center">
-          <p className="text-base font-semibold text-gray-800">{thread.voteScore}</p>
-          <p>votes</p>
+    <article className="relative bg-card border border-border rounded-xl p-5 hover:shadow-sm hover:border-accent/30 transition-all group">
+      <div className="flex items-start gap-4">
+        {/* Votes */}
+        <div className="flex flex-col items-center gap-0.5 shrink-0 min-w-[44px]">
+          <ThumbsUp size={15} className="text-muted-foreground" aria-hidden="true" />
+          <span
+            className={`font-bold text-base leading-tight ${thread.voteScore >= 10 ? "text-accent" : "text-foreground"}`}
+          >
+            {thread.voteScore}
+          </span>
+          <span className="text-xs text-muted-foreground">votes</span>
         </div>
-        <div
-          className={`text-center rounded-md px-2 py-1 w-full ${
-            thread.isResolved
-              ? "bg-emerald-600 text-white"
-              : thread.replyCount > 0
-                ? "border border-emerald-600 text-emerald-700"
-                : ""
-          }`}
-        >
-          <p className="text-base font-semibold">{thread.replyCount}</p>
-          <p>{thread.replyCount === 1 ? "reply" : "replies"}</p>
-        </div>
-      </div>
 
-      <div className="flex-1 min-w-0">
-        <div className="flex justify-between items-start gap-3">
-          <h2 className="text-base sm:text-lg font-semibold text-blue-700 leading-snug">
+        {/* Content */}
+        <div className="flex-1 min-w-0">
+          <div className="flex items-start gap-2 mb-1.5 flex-wrap">
+            {thread.courseTag && (
+              <button
+                onClick={() => onCourseClick(thread.courseTag!)}
+                className="relative z-10 bg-secondary text-secondary-foreground text-xs px-2 py-0.5 rounded-full font-medium hover:bg-accent/15"
+              >
+                {thread.courseTag}
+              </button>
+            )}
+            {thread.isResolved && (
+              <span className="bg-green-50 text-green-700 dark:bg-green-900/20 dark:text-green-400 text-xs px-2 py-0.5 rounded-full">
+                ✓ Answered
+              </span>
+            )}
+          </div>
+          <h3 className="text-foreground font-medium text-sm leading-snug mb-2 group-hover:text-accent transition-colors">
             {/* Stretched link: the whole card is clickable */}
-            <Link to={`/threads/${thread.id}`} className="after:absolute after:inset-0 hover:underline">
+            <Link to={`/threads/${thread.id}`} className="after:absolute after:inset-0">
               {thread.title}
             </Link>
-          </h2>
-          {thread.isResolved && (
-            <span className="shrink-0 inline-flex items-center gap-1 text-xs font-medium bg-emerald-100 text-emerald-700 px-2 py-1 rounded-full">
-              <CheckCircle2 size={12} /> Resolved
+          </h3>
+          <div className="flex items-center gap-3 text-xs text-muted-foreground flex-wrap">
+            <span className="flex items-center gap-1">
+              <MessageSquare size={12} /> {pluralize(thread.replyCount, "reply", "replies")}
             </span>
-          )}
-        </div>
-
-        <p className="text-gray-600 text-sm mt-1 line-clamp-2">{thread.body}</p>
-
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-gray-500 mt-3">
-          {thread.courseTag && (
-            <button
-              onClick={() => onCourseClick(thread.courseTag!)}
-              className="relative z-10 bg-blue-50 text-blue-700 font-medium px-2 py-0.5 rounded hover:bg-blue-100"
-            >
-              {thread.courseTag}
-            </button>
-          )}
-          <span className="sm:hidden">{pluralize(thread.voteScore, "vote")}</span>
-          <span className="sm:hidden">{pluralize(thread.replyCount, "reply", "replies")}</span>
-          <span className="inline-flex items-center gap-1">
-            <Eye size={13} /> {thread.viewCount}
-          </span>
-          <span className="inline-flex items-center gap-1.5 ml-auto">
-            <Avatar name={thread.authorName} id={thread.authorId} size="sm" />
+            <span className="flex items-center gap-1">
+              <Eye size={12} /> {thread.viewCount.toLocaleString()} views
+            </span>
+            <span className="flex items-center gap-1">
+              <Clock size={12} /> {timeAgo(thread.createdAt)}
+            </span>
             <span>by {thread.authorName}</span>
-            <span className="text-gray-400">· {timeAgo(thread.createdAt)}</span>
-          </span>
+          </div>
         </div>
+
+        {/* Bookmark */}
+        {bookmarked !== null && (
+          <div className="relative z-10 shrink-0">
+            <BookmarkButton
+              threadId={thread.id}
+              bookmarked={bookmarked}
+              onChange={onBookmarkChange}
+              showLabel={false}
+            />
+          </div>
+        )}
       </div>
     </article>
   );

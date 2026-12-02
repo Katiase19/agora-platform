@@ -1,8 +1,14 @@
 import apiClient from "./client";
+import { fileUrl } from "./config";
 import type { ResourceResponse, ResourceType } from "../types/forum";
 
 export async function getResources(): Promise<ResourceResponse[]> {
   const response = await apiClient.get<ResourceResponse[]>("/resources");
+  return response.data;
+}
+
+export async function getResourceById(id: number): Promise<ResourceResponse> {
+  const response = await apiClient.get<ResourceResponse>(`/resources/${id}`);
   return response.data;
 }
 
@@ -61,4 +67,21 @@ export async function registerDownload(id: number): Promise<string> {
 
 export async function deleteResource(id: number): Promise<void> {
   await apiClient.delete(`/resources/${id}`);
+}
+
+/**
+ * Counts the download and opens the file in a new tab.
+ * The tab is opened straight away (before the request finishes) so pop-up blockers allow it.
+ */
+export async function openResourceDownload(resource: ResourceResponse): Promise<void> {
+  const tab = window.open("", "_blank");
+  try {
+    const path = await registerDownload(resource.id);
+    const url = fileUrl(path || resource.fileUrl);
+    if (tab) tab.location.href = url;
+    else window.location.href = url;
+  } catch (err) {
+    tab?.close();
+    throw err;
+  }
 }
